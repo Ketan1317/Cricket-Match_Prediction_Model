@@ -1,16 +1,34 @@
 [theme]
 base = "dark"
-primaryColor = "#44dbab"
-backgroundColor = "#0b1220"
-secondaryBackgroundColor = "#151f30"
-textColor = "#e6eff9"
-font = "sans serif"
+primaryColor = "#FAFAFA"
+backgroundColor = "#09090B"
+secondaryBackgroundColor = "#111113"
+textColor = "#FAFAFA"
+borderColor = "#27272A"
+linkColor = "#FAFAFA"
+font = "Geist"
+headingFontSizes = ["2rem", "1.45rem", "1.125rem", "1rem", "0.9375rem", "0.875rem"]
+headingFontWeights = [600, 600, 550, 550, 550, 550]
+baseRadius = "0.625rem"
+buttonRadius = "0.5rem"
+showWidgetBorder = true
+dataframeHeaderBackgroundColor = "#141416"
+greenColor = "#22C55E"
+redColor = "#EF4444"
+
+[[theme.fontFaces]]
+family = "Geist"
+url = "app/static/fonts/Geist.woff2"
+weight = "100 900"
+style = "normal"
 
 [server]
 headless = true
+enableStaticServing = true
 
 [client]
 showErrorDetails = "none"
+toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false

@@ -9,17 +9,21 @@ from dotenv import load_dotenv
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
+from cricket_app.design import brand, empty, page_heading
 from cricket_app.domain import Chase, live_chase, overs_to_balls
 from cricket_app.feed import Demo, Feed, ProviderError, Sportmonks, replay_chase
 from cricket_app.history import History
 from cricket_app.prediction import ARTIFACT, Predictor
 from cricket_app.replay_history import replay_predictor
-from cricket_app.presentation import LOCAL_TIME, card, model_page, notebook_evaluation, probability, scoreboard, situation, strength, timeline
+from cricket_app.presentation import (
+    LOCAL_TIME, card, model_page, notebook_evaluation, probability,
+    rate_comparison, scoreboard, situation, stats, strength, timeline,
+)
 
 ROOT = Path(__file__).resolve().parent
 PAGES = ("Overview", "Live Matches", "Match Analytics", "Manual Predictor", "Model Performance", "About")
 
-st.set_page_config(page_title="ChaseLine · T20 Cricket Analytics", page_icon=":material/sports_cricket:", layout="wide")
+st.set_page_config(page_title="ChaseLine · T20 Cricket Intelligence", layout="wide", initial_sidebar_state="collapsed")
 load_dotenv(ROOT / ".env", encoding="utf-8-sig")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 st.html(ROOT / "assets" / "styles.css")
@@ -80,51 +84,59 @@ def match_forecast(match, predictor):
     return predict(predictor, chase)
 
 
-def cards(matches, demo, prefix):
+def cards(matches, demo, prefix, logos, forecasts=None):
     for index in range(0, len(matches), 2):
         for col, match in zip(st.columns(2), matches[index:index + 2]):
             with col:
-                if card(match, demo, f"{prefix}-{match.id}"):
+                forecast = forecasts.get(match.id, (None, ""))[0] if forecasts else None
+                if card(match, demo, f"{prefix}-{match.id}", forecast, show_logos=logos):
                     open_match(match)
 
 
-def overview(matches, results, demo):
-    st.title("Follow the chase")
-    st.caption("T20 scoreboards, match context and win probabilities from the first ball of the eleventh over.")
+def overview(matches, results, demo, logos):
+    page_heading("Follow the chase", "T20 scoreboards, fixtures and live win probabilities.")
     active = [match for match in matches if match.state == "live"]
+    recent = [match for match in matches if match.state == "completed" and match.innings]
     featured = next((match for match in active if match.id in results and results[match.id][0]), None)
     featured = featured or next((match for match in active if match.format in {"T20", "IT20"}), None)
+    featured = featured or next(reversed(recent), None)
     main, side = st.columns([2, 1], gap="medium")
     with main:
-        st.subheader("Featured match")
+        st.subheader("Latest result" if featured and featured.state == "completed" else "Featured match", anchor=False)
         if featured:
             result, reason = results.get(featured.id, (None, "Live forecast paused until the feed recovers."))
-            if card(featured, demo, "featured", result):
+            if card(featured, demo, "featured", result, show_logos=logos):
                 open_match(featured)
-            if not result:
+            if not result and featured.state == "live":
                 st.caption(reason)
         else:
-            st.info("There is no T20 match in play in the current feed.")
+            empty("No featured scorecard", "Scheduled matches and recent results appear below.")
     with side:
-        with st.container(border=True):
-            st.subheader("Model at a glance")
+        st.subheader("Model at a glance", anchor=False)
+        with st.container(border=True, key="model-brief"):
+            st.markdown("**Logistic Regression**")
             metrics = notebook_evaluation()[0]["Logistic Regression"]
-            st.metric("Holdout accuracy", f"{metrics[0]:.2%}")
-            st.metric("ROC-AUC", f"{metrics[4]:.4f}")
-            st.caption("Original notebook · Logistic Regression")
-    for state, title in (("live", "In play"), ("upcoming", "Coming up"), ("completed", "Recent results")):
-        st.subheader(title)
-        group = [match for match in matches if match.state == state and match != featured]
-        if group:
-            cards(group[-4:][::-1] if state == "completed" else group[:4], demo, state)
-        else:
-            st.caption("No additional matches in this section." if state == "live" and featured else "No matches in this section.")
+            stats((("Holdout accuracy", f"{metrics[0]:.2%}"), ("ROC-AUC", f"{metrics[4]:.4f}")))
+            st.caption("Original notebook holdout · T20 chases")
+    upcoming = [match for match in matches if match.state == "upcoming"]
+    completed = [match for match in matches if match.state == "completed"]
+    st.subheader("Fixtures", anchor=False)
+    upcoming_tab, recent_tab, active_tab = st.tabs(
+        [f"Upcoming · {len(upcoming)}", f"Recent results · {len(completed)}", f"In play · {len(active)}"]
+    )
+    for tab, group, prefix in ((upcoming_tab, upcoming[:6], "upcoming"),
+                               (recent_tab, completed[-6:][::-1], "completed"), (active_tab, active, "live")):
+        with tab:
+            if group:
+                cards(group, demo, prefix, logos, results)
+            else:
+                empty("No scorecards in this view", "The list updates as the provider publishes fixtures.")
 
 
 def match_page(matches, results, demo, history, logos, feed, predictor, stale):
-    st.title("Match Analytics")
+    page_heading("Match Analytics", "Scorecard, chase pressure and recorded win probabilities.")
     if not matches:
-        st.info("No scorecards are available for selection.")
+        empty("No scorecards available", "Return when the provider has published fixtures.")
         return
     by_id = {match.id: match for match in matches}
     if st.session_state.get("pending_match") in by_id:
@@ -132,15 +144,22 @@ def match_page(matches, results, demo, history, logos, feed, predictor, stale):
     match_id = st.selectbox("Scorecard", list(by_id), format_func=lambda key: " vs ".join(by_id[key].teams)
                             + f" · {by_id[key].series} · {by_id[key].status}", key="match_selector")
     match = by_id[match_id]
-    st.subheader(" vs ".join(match.teams))
-    st.caption(f"{match.series}  ·  {match.venue}  ·  {match.format}  ·  "
-               f"{match.gender.title() if match.gender else 'Gender unconfirmed'}")
-    scoreboard(match, logos)
+    st.subheader(" vs ".join(match.teams), anchor=False)
     result, reason = results.get(match_id, (None, "Live forecast paused until the feed recovers."))
     if result:
+        scores, forecast = st.columns([1, 1], gap="medium")
+        with scores:
+            scoreboard(match, logos, demo)
+        with forecast:
+            with st.container(border=True, key="forecast-panel"):
+                st.subheader("Win probability", anchor=False)
+                probability(result, "analytics_probability")
         situation(result.chase)
-        probability(result, "analytics_probability")
-    elif match.state == "live":
+        with st.expander("Current vs required run rate"):
+            rate_comparison(result.chase, "match-rates")
+    else:
+        scoreboard(match, logos, demo)
+    if not result and match.state == "live":
         try:
             chase = live_chase(match)
             if 0 < chase.balls < 120 and chase.needed > 0 and chase.wickets < 10:
@@ -186,9 +205,8 @@ def match_page(matches, results, demo, history, logos, feed, predictor, stale):
 
 
 def manual(predictor):
-    st.title("Manual Predictor")
-    st.caption("Enter the score for a full-length T20 chase between 10.0 and 19.5 overs.")
-    with st.form("manual"):
+    page_heading("Manual Predictor", "Evaluate a full-length T20 chase between 10.0 and 19.5 overs.")
+    with st.form("manual", border=True):
         col_a, col_b = st.columns(2)
         format_name = col_a.selectbox("Match type", ["T20", "IT20", "ODI", "Test"])
         gender = col_b.selectbox("Gender", ["male", "female"], format_func=str.title)
@@ -217,8 +235,12 @@ def manual(predictor):
     if not result:
         st.warning(reason)
         return
-    situation(result.chase)
-    probability(result, "manual_probability")
+    with st.container(border=True, key="forecast-panel"):
+        st.subheader("Predicted win probability", anchor=False)
+        probability(result, "manual_probability")
+        situation(result.chase)
+    with st.expander("Current vs required run rate"):
+        rate_comparison(result.chase, "manual-rates")
     strength(result)
     with st.expander("What-if analysis"):
         a, b, c = st.columns(3)
@@ -236,7 +258,7 @@ def manual(predictor):
 
 
 def about(predictor):
-    st.title("About ChaseLine")
+    page_heading("About ChaseLine", "Live scorecards and T20 chase forecasts.")
     st.write("ChaseLine connects live cricket scorecards to the original T20 Chase Win Prediction notebook. "
              "Each forecast uses the scoreboard, gender, match type and precomputed team history.")
     st.subheader("Source and forecast window")
@@ -258,19 +280,7 @@ def about(predictor):
              "Polling can skip intermediate scores. Provider coverage and credential setup are documented in README.md.")
 
 
-if "pending_page" in st.session_state:
-    st.session_state["page"] = st.session_state.pop("pending_page")
-st.markdown('<div class="brand"><span>●</span> CHASELINE <small>T20 CRICKET ANALYTICS</small></div>', unsafe_allow_html=True)
-page = st.radio("Navigation", PAGES, horizontal=True, key="page", label_visibility="collapsed")
-predictor = get_predictor(version())
-
-if page == "Manual Predictor":
-    manual(predictor)
-elif page == "Model Performance":
-    model_page(predictor)
-elif page == "About":
-    about(predictor)
-else:
+def match_workspace(page, predictor):
     token = str(setting("SPORTMONKS_TOKEN", "")).strip()
     mode = str(setting("CRICKET_MODE", "live" if token else "demo")).lower()
     demo = mode == "demo"
@@ -281,12 +291,9 @@ else:
         default_interval = min(300, max(15, int(setting("REFRESH_SECONDS", 30))))
     except (TypeError, ValueError):
         default_interval = 30
-    preferences = st.sidebar
-    preferences.header("Match feed")
-    auto = preferences.toggle("Auto refresh", value=not demo)
-    interval = preferences.slider("Refresh interval in seconds", 15, 300, default_interval)
-    preferences.caption("Sportmonks Cricket v2" if not demo else "Fixed demo scorecards")
     logos = str(setting("SPORTMONKS_SHOW_LOGOS", "false")).lower() == "true"
+    auto = st.session_state.get("feed_auto", not demo)
+    interval = st.session_state.get("feed_interval", default_interval)
     feed = get_feed(demo, token if not demo else "")
     try:
         history = get_history(str(ROOT / str(setting("HISTORY_DB", "data/predictions.sqlite3"))))
@@ -295,12 +302,28 @@ else:
 
     @st.fragment(run_every=interval if auto else None)
     def match_feed():
-        refresh_control, sync_label = st.columns([1, 3], vertical_alignment="center")
-        refresh = refresh_control.button("Refresh scorecards", icon=":material/refresh:", key="refresh_scores")
-        snapshot = feed.read(interval, force=refresh)
+        sync_label, actions = st.columns([3, 2], vertical_alignment="center")
+        with actions:
+            with st.container(horizontal=True, horizontal_alignment="right"):
+                refresh = st.button("Refresh scorecards", icon=":material/refresh:", key="refresh_scores")
+                with st.popover("Feed settings", icon=":material/tune:"):
+                    new_auto = st.toggle("Auto refresh", value=auto, key="_feed_auto")
+                    new_interval = st.slider("Refresh interval in seconds", 15, 300, interval, key="_feed_interval")
+        if (new_auto, new_interval) != (auto, interval):
+            st.session_state["feed_auto"] = new_auto
+            st.session_state["feed_interval"] = new_interval
+            st.rerun()
+        if feed.snapshot.synced or feed.snapshot.error:
+            snapshot = feed.read(interval, force=refresh)
+        else:
+            with st.spinner("Loading scorecards"):
+                snapshot = feed.read(interval, force=refresh)
         if snapshot.synced:
             local_sync = snapshot.synced.astimezone(LOCAL_TIME)
-            sync_label.caption(f"Last successful sync · {local_sync:%d %b %Y, %H:%M:%S} IST")
+            source = "Demo fixtures" if demo else "Sportmonks Cricket"
+            sync_label.caption(f"{source} · Last successful sync · {local_sync:%d %b %Y, %H:%M:%S} IST")
+        else:
+            sync_label.caption("Waiting for the first successful feed sync.")
         if demo:
             st.warning("Demo mode · All scorecards and results shown here are sample fixtures.")
         if snapshot.error:
@@ -321,16 +344,33 @@ else:
                         st.warning("Probability history could not be saved.")
                         save_history = None
         if page == "Overview":
-            overview(matches, results, demo)
+            overview(matches, results, demo, logos)
         elif page == "Live Matches":
-            st.title("Live Matches")
+            page_heading("Live Matches", "Scoreboards and win probabilities for matches in progress.")
             active = [match for match in matches if match.state in {"live", "paused"}]
             if active:
-                cards(active, demo, "live")
+                cards(active, demo, "live", logos, results)
             else:
-                st.info("No matches are currently in play in this feed.")
+                empty("No matches in play", "Scheduled fixtures and recent results are available in Overview.")
         else:
             match_page(matches, results, demo, history, logos, feed, predictor, bool(snapshot.error))
 
     match_feed()
+
+
+with st.container(width=1220, key="workspace", gap="small"):
+    if "pending_page" in st.session_state:
+        st.session_state["page"] = st.session_state.pop("pending_page")
+    brand()
+    with st.container(key="navigation"):
+        page = st.radio("Navigation", PAGES, horizontal=True, key="page", label_visibility="collapsed")
+    predictor = get_predictor(version())
+    if page == "Manual Predictor":
+        manual(predictor)
+    elif page == "Model Performance":
+        model_page(predictor)
+    elif page == "About":
+        about(predictor)
+    else:
+        match_workspace(page, predictor)
 

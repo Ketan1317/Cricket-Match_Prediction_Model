@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import zipfile
 
 import joblib
+import numpy as np
 import pandas as pd
 from sklearn.calibration import calibration_curve
 from sklearn.metrics import roc_auc_score, roc_curve
@@ -29,7 +30,7 @@ def main():
     if digest != bundle["provenance"]["archive_sha256"]:
         parser.error("Use the Cricsheet archive recorded in the model provenance.")
     cells = json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]
-    env = {"pd": pd, "os": os, "JSON_DIR": "", "json": SimpleNamespace(load=lambda value: value),
+    env = {"pd": pd, "np": np, "os": os, "JSON_DIR": "", "json": SimpleNamespace(load=lambda value: value),
            "TEST_START_DATE": "2025-01-01"}
     for index in (11, 12):
         exec("".join(cells[index]["source"]), env)

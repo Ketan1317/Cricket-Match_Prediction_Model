@@ -67,7 +67,13 @@ app.py → notebook outputs → original evaluation
 
 `domain.py` validates over notation and standard chase conditions. `feed.py` isolates the provider schema and authentication from model code. `prediction.py` applies notebook aliases and retrieves Elo, last-ten smoothed form and head-to-head history. It assembles all 16 features in the saved order, applies StandardScaler, then predicts the chasing side's class-1 probability with Logistic Regression. The bowling probability is its complement. Missing team history defaults to 1500 Elo and neutral 50% smoothed rates. The manual and live pages share inference.
 
-The original notebook's 82,888 training and 23,506 test snapshots are split chronologically at 1 January 2025. The Model Performance page reads its recorded comparison, cross-validation, confusion matrix, ROC, calibration and importance outputs. Test accuracy is an aggregate snapshot measure. Live probabilities apply to the current score. Training mainly sampled completed overs, so the dashboard's mid-over estimates have limited support in the holdout evaluation. Team ratings reflect the artifact's historical snapshot and ignore lineup, weather, venue and tactical changes. Data availability and latency depend on the provider.
+The original notebook's 82,888 training and 23,506 test snapshots are split chronologically at 1 January 2025. The interactive model comparison and confusion matrix use those published notebook results. ROC and calibration use the installed model and scaler on the 25,812 holdout snapshots from the artifact's recorded archive. Feature importance displays the fitted model's standardized coefficients. Test accuracy is an aggregate measure across score snapshots. Live probabilities apply to the current score. Training mainly sampled completed overs, so mid-over estimates have limited support in the holdout evaluation. Team ratings reflect the artifact's historical snapshot and ignore lineup, weather, venue and tactical changes.
+
+The interactive diagnostics can be regenerated for a rebuilt model without fitting or changing the installed artifact:
+
+```bash
+python scripts/build_dashboard_diagnostics.py data/all_json.zip
+```
 
 ### Recover the model
 
