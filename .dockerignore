@@ -1,0 +1,11 @@
+.git
+.venv
+.venv-live
+__pycache__
+.pytest_cache
+.env
+.streamlit/secrets.toml
+data
+dataset
+output
+charts

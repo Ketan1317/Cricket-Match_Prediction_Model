@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8,<10
+matplotlib>=3.9,<4
+seaborn>=0.13,<1

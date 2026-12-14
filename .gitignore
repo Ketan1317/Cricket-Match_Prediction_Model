@@ -1,0 +1,12 @@
+.venv/
+.venv-live/
+__pycache__/
+.pytest_cache/
+.env
+.streamlit/secrets.toml
+data/*.zip
+data/*.sqlite*
+data/provider-fixture-*.json
+dataset/
+charts/
+output/
